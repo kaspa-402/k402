@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .channel import (format_channel_header, payer_pubkey_from_privkey, sign_voucher)
+from .channel import (ChannelsOff, format_channel_header, payer_pubkey_from_privkey, sign_voucher)
 from .registry import RegistryClient
 
 
@@ -95,7 +95,11 @@ def _base_url(endpoint: str) -> str:
 class ChannelPayer:
     def __init__(self, payer_privkey: str, opener: ChannelOpener, backend,
                  registry_url: Optional[str] = None, network: str = "mainnet",
-                 channel_size_sompi: int = 150_000_000, http: Optional[httpx.AsyncClient] = None):
+                 channel_size_sompi: int = 150_000_000, http: Optional[httpx.AsyncClient] = None,
+                 accept_unrefundable_channels: bool = False):
+        # False: this payer never funds a new channel, because it could not get the money back alone if the service
+        # never closes (README.md, "Channels are switched off"). True is for tests on a testnet only.
+        self.accepts_new = bool(accept_unrefundable_channels)
         self.payer_privkey = payer_privkey
         self.payer_pubkey = payer_pubkey_from_privkey(payer_privkey)
         self.opener = opener
@@ -118,7 +122,10 @@ class ChannelPayer:
 
     # -------- open (or reuse) a channel to a provider --------
     async def open_channel(self, provider: dict) -> str:
-        """Open a channel to `provider` (a discover() result) and register it. Returns channel_id."""
+        """Open a channel to `provider` (a discover() result) and register it. Returns channel_id.
+        Raises ChannelsOff, before anything is funded, unless this payer accepts unrefundable channels."""
+        if not self.accepts_new:
+            raise ChannelsOff()
         base = _base_url(provider["endpoint"])
         terms = provider.get("channel_terms") or {}
         payee = provider["payee_pubkey"]
@@ -194,7 +201,10 @@ class ChannelPayer:
         reputation), and pay the first that serves the call — failing over to the next on any
         error, up to `max_tries` paid attempts. Dead endpoints are skipped by preflight without
         opening a channel. Each provider is called at its own endpoint path unless `path` is given.
-        Returns a RouteResult; raises RouteError if none succeed."""
+        Returns a RouteResult; raises RouteError if none succeed, and ChannelsOff at once when new channels are off
+        (the default)."""
+        if not self.accepts_new and not self._channels:
+            raise ChannelsOff()
         providers = self.rank(
             await self.discover(capability, max_price_usd=max_price_usd,
                                 min_reputation_kas=min_reputation_kas), policy)
@@ -209,6 +219,9 @@ class ChannelPayer:
             tries += 1
             try:
                 r = await self.pay(provider, p_path, json_body, price_sompi=price_sompi)
+            except ChannelsOff:       # no channel with this one; nothing was paid, so it does not use up a try
+                tries -= 1
+                attempts.append((payee, "no open channel, and new channels are switched off"))
             except Exception as e:
                 attempts.append((payee, f"error: {e}"))
             else:

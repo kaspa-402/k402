@@ -43,7 +43,7 @@ class FakeBackend:
 def _mgr(backend, covenant, **kw):
     return ChannelManager(PAYEE_PRIV, backend, covenant, network="testnet",
                           min_channel=100_000_000, max_channel=500_000_000, maxfee=MAXFEE,
-                          min_expiry_delta=1000, **kw)
+                          min_expiry_delta=1000, **{"accept_unrefundable_channels": True, **kw})
 
 
 async def _open(daa=1000, value=CHAN_VALUE, expiry=5000, covid=COVID):

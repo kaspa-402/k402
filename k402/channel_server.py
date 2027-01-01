@@ -7,7 +7,10 @@
 #
 #   mgr = ChannelManager(payee_privkey=MY_KEY, backend=NodeBackend("ws://127.0.0.1:17110"),
 #                        covenant=SubprocessChannelCovenant(bin_path, cwd))
-#   k402 = K402(..., channel_manager=mgr)     # now every k402.paid() endpoint accepts kaspa-channel
+#   k402 = K402(..., channel_manager=mgr)     # channels that are already open can be charged and closed
+#
+# NEW CHANNELS ARE OFF BY DEFAULT: the covenant's refund does not work, so a payer whose service never closes has no way
+# out alone (README.md, "Channels are switched off"). A manager still charges, closes and recovers existing channels.
 #
 # The ChannelManager verifies opens against the chain, meters per-call vouchers (pure-python
 # BIP340, microseconds, no chain round-trip), and closes on-chain with the provider's own key via
@@ -23,7 +26,7 @@ import threading
 import time
 from typing import Optional, Protocol
 
-from .channel import payer_pubkey_from_privkey, verify_voucher, voucher_message
+from .channel import CHANNELS_OFF, ChannelsOff, payer_pubkey_from_privkey, verify_voucher, voucher_message
 from .schemes import ChannelOffer
 
 # Remainder floor — a closed channel always returns >= this to the payer (0-value outputs are
@@ -101,7 +104,10 @@ class ChannelManager:
                  min_channel: int = 100_000_000, max_channel: int = 500_000_000,
                  maxfee: int = 5_000_000, min_expiry_delta: int = 864_000,
                  close_threshold: int = 100_000_000, close_margin_daa: int = 72_000,
-                 store_path: Optional[str] = None, registry_url: Optional[str] = None):
+                 store_path: Optional[str] = None, registry_url: Optional[str] = None,
+                 accept_unrefundable_channels: bool = False):
+        # False: no channel is offered and none can be opened. True is for tests on a testnet only.
+        self.accepts_new = bool(accept_unrefundable_channels)
         self.payee_privkey = payee_privkey
         self.payee_pubkey = payer_pubkey_from_privkey(payee_privkey)
         # if set, each close is reported to this registry (which verifies it on-chain) so the
@@ -139,6 +145,8 @@ class ChannelManager:
 
     # -------- the offer --------
     def offer(self, price_sompi: int, open_url: str = "/channel/open") -> ChannelOffer:
+        if not self.accepts_new:
+            raise ChannelsOff()
         return ChannelOffer(
             network=self.network, payee_pubkey=self.payee_pubkey, price_sompi=str(price_sompi),
             min_channel_sompi=str(self.min_channel), max_channel_sompi=str(self.max_channel),
@@ -146,10 +154,17 @@ class ChannelManager:
             description="covenant payment channel — settle per-call vouchers on Kaspa L1, no custodian")
 
     # -------- open verification (against the chain) --------
-    async def verify_open(self, payer_pubkey: str, expiry_daa: int, txid: str, index: int = 0) -> dict:
+    async def verify_open(self, payer_pubkey: str, expiry_daa: int, txid: str, index: int = 0,
+                          *, recovering: bool = False) -> dict:
         """Register a funded channel after checking everything against the node: the recompiled
         P2SH address holds the outpoint, value is in bounds, it carries a covenant id, expiry sane.
-        Nothing is taken on trust. Returns a summary; raises ValueError on any failure."""
+        Nothing is taken on trust. Returns a summary; raises ValueError on any failure.
+
+        `recovering=True` registers a channel that was funded but is not in this manager's store, so that it can be
+        closed with a voucher from its payer. It works after expiry and while new channels are off. Call it from your
+        own code only; the HTTP route never does."""
+        if not self.accepts_new and not recovering:
+            raise ValueError(CHANNELS_OFF)
         payer_pubkey, txid = payer_pubkey.lower(), txid.lower()
         if len(bytes.fromhex(payer_pubkey)) != 32:
             raise ValueError("payer_pubkey must be 32-byte x-only hex")
@@ -157,7 +172,7 @@ class ChannelManager:
             daa = await self.backend.daa_score()
         except Exception as e:
             raise ValueError(f"node unreachable: {type(e).__name__}")
-        if expiry_daa < daa + self.min_expiry_delta:
+        if not recovering and expiry_daa < daa + self.min_expiry_delta:
             raise ValueError(f"expiry_daa too soon: need >= {daa + self.min_expiry_delta}")
         addr = self.covenant.address(payer_pubkey, self.payee_pubkey, expiry_daa, self.maxfee)
         for e in await self.backend.utxos(addr):
@@ -171,7 +186,7 @@ class ChannelManager:
             covid = (raw.hex() if isinstance(raw, (bytes, bytearray)) else str(raw or "")).lower()
             if not covid:
                 raise ValueError("outpoint has no covenant id — not opened as a channel genesis box")
-            if not (self.min_channel <= value <= self.max_channel):
+            if not recovering and not (self.min_channel <= value <= self.max_channel):
                 raise ValueError(f"channel value {value} outside [{self.min_channel}, {self.max_channel}]")
             with self._lock:
                 if covid in self._chans:

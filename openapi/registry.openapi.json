@@ -3,7 +3,7 @@
  "info": {
   "title": "k402 service registry",
   "description": "Discovery for the Kaspa Agent Market: signed listings, reputation derived from chain-verified settlements, and the settlements feed. The registry never touches money.",
-  "version": "0.11.0"
+  "version": "0.11.1"
  },
  "paths": {
   "/registry/list": {
