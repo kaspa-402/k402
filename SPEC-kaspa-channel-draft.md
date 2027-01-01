@@ -1,5 +1,8 @@
 # `kaspa-channel` — covenant-enforced payment channels (k402 v0.2 draft)
 
+> **Switched off since 0.9.1: the refund does not work.** See [Channels are switched off](README.md#channels-are-switched-off).
+
+
 Fills the scheme reserved in PROTOCOL.md §4: unidirectional payment channels with
 consensus-enforced settlement on Kaspa L1. Per-call granularity, zero per-call chain
 latency, two on-chain transactions per channel (open + close), no custodian and no
@@ -11,7 +14,7 @@ facilitator anywhere in the money path.
 |---|---|---|---|
 | Merchant holds float | yes (custodial) | no, but facilitator settles | **no — covenant box** |
 | Per-call chain latency | none | ~seconds (L2 + facilitator) | **none** |
-| Merchant theft bound | whole balance | n/a | **exactly the signed total** |
+| Merchant theft bound | whole balance | n/a | **exactly the signed total** (but see README: two equal channels can be closed against one payout) |
 | Payer rug bound | n/a | n/a | **zero — voucher is claimable** |
 | Trust in third party | merchant | facilitator + sequencer | **none (L1 consensus)** |
 | Sub-cent per-call pricing | yes | yes | **yes** (no per-call dust floor) |

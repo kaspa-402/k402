@@ -8,7 +8,8 @@ pragma silverscript ^0.1.0;
 // payer, in one transaction. At/after expiry the payer reclaims everything unclaimed.
 //
 // Trust model: no custody (funds sit in this box, not the merchant's wallet); merchant theft is
-// bounded to exactly the signed total; payer default is impossible once a voucher is signed; the
+// bounded to exactly the signed total (but two channels with equal terms and totals can be closed against one payout,
+// which loses the second balance to the miner: see README); payer default is impossible once a voucher is signed; the
 // only third party is Kaspa consensus. Two chain txs per channel regardless of call count.
 //
 //   close  — PAYEE presents the payer's voucher; outputs: [0] total -> payee, [1] rest -> payer.
@@ -16,7 +17,9 @@ pragma silverscript ^0.1.0;
 //
 // The voucher message embeds this box's covenant id (checked against OpInputCovenantId), so a
 // voucher can never replay against another channel — even between the same payer/payee pair.
-// PROTOTYPE — unaudited; mainnet use gated behind small channel caps.
+// DO NOT OPEN NEW CHANNELS WITH THIS CONTRACT. `refund` below compares expiryDaa with the DAA score at which the channel
+// was created, so a channel opened before its expiry can never be refunded. `close` works at any time. Kept, unchanged
+// below this comment, because existing channels need it to close (README.md, "Channels are switched off").
 contract Channel(
     pubkey payer,        // agent x-only pubkey: funds, signs vouchers, receives remainder/refund
     pubkey payee,        // service x-only pubkey: verifies vouchers off-chain, authorizes close

@@ -161,6 +161,8 @@ event-log scanning. Finality is the chain's; L2s and ETC confirm in seconds.
 
 ### `kaspa-channel` — covenant-enforced payment channels
 
+> **Switched off since 0.9.1: the refund does not work.** See [Channels are switched off](README.md#channels-are-switched-off).
+
 Covenant-based unidirectional payment channels: per-call granularity with **zero
 per-call chain latency and no custodian**. This is what a prepaid session is, made
 trustless — the merchant never holds the payer's float, and consensus (not a
@@ -174,7 +176,9 @@ covenant id is the **channel id**. The covenant (`channel.sil`, ctor args
 - `close` — the payee presents the payer's latest voucher and consensus enforces
   the split in one transaction: `total` to the payee (P2PK), the remainder back to
   the payer (P2PK). Closing early or late cannot change the split.
-- `refund` — at/after `expiry_daa` the payer reclaims everything unclaimed.
+- `refund` — meant to let the payer reclaim everything unclaimed at/after `expiry_daa`. **In `channel.sil` it does not:**
+  it checks the DAA score at which the channel was created. A correct contract checks the lock time of the refunding
+  transaction.
 
 **The voucher.** Per call the payer signs a BIP340 schnorr signature over
 
@@ -228,8 +232,8 @@ or expiry nears); the payer's remainder returns in the same transaction.
 **Trust model.** No custody — funds sit in the covenant, not the merchant's wallet.
 A compromised payee key can claim **at most the exact total the payer already
 signed**, and only to the payee's own address. The payer cannot default once a
-voucher is signed, and reclaims everything unspent after expiry. The only trusted
-party is Kaspa consensus.
+voucher is signed. The payer **depends on the payee to close**: with `channel.sil` it
+cannot reclaim anything alone, not even after expiry.
 
 Covenants require the Toccata consensus rules (mainnet-active). This scheme is
 marked experimental until the covenant is audited; services SHOULD cap
