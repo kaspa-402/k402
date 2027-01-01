@@ -3,7 +3,7 @@ from .addresses import (AddressProvider, Bip32AddressProvider, CallbackAddressPr
                         StaticAddressProvider, XpubAddressProvider)
 from .backend import (BlockbookBackend, BlockCypherBackend, ChainBackend, EsploraBackend,
                       EvmBackend, NodeBackend, PnnBackend)
-from .channel import (SCHEME_CHANNEL, format_channel_header, parse_channel_header,
+from .channel import (CHANNELS_OFF, SCHEME_CHANNEL, ChannelsOff, format_channel_header, parse_channel_header,
                       payer_pubkey_from_privkey, sign_voucher, verify_voucher,
                       voucher_digest, voucher_message)
 from .channel_server import (ChannelError, ChannelManager, ChannelCovenant,
@@ -25,7 +25,7 @@ from .kusd_keys import derive_payee as kusd_derive_payee, offer_tweak as kusd_of
 from .spend import SpendLedger, SpendPolicy, SpendRefused
 from .cors import allow_cors
 
-__version__ = "0.11.0"
+__version__ = "0.11.1"
 
 __all__ = [
     "K402", "Client", "PaymentRequired", "PaymentFailed",
@@ -33,7 +33,7 @@ __all__ = [
     "FacilitatorFee", "ProtocolError",
     "SCHEME_CHANNEL", "voucher_message", "voucher_digest", "sign_voucher", "verify_voucher",
     "format_channel_header", "parse_channel_header", "payer_pubkey_from_privkey",
-    "ChannelManager", "ChannelError", "ChannelCovenant", "SubprocessChannelCovenant",
+    "ChannelManager", "ChannelError", "ChannelsOff", "CHANNELS_OFF", "ChannelCovenant", "SubprocessChannelCovenant",
     "Listing", "RegistryClient", "CAPABILITIES",
     "ChannelPayer", "ChannelOpener", "SubprocessChannelOpener", "RouteResult", "RouteError",
     "parse_offers", "payment_required_body",

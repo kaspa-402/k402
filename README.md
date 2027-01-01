@@ -41,7 +41,70 @@ complete provider — your keys never touch the server. Full guide, including
 **trustless payment channels** and **listing on the service exchange**:
 [PROVIDERS.md](https://github.com/Kali123411/k402/blob/main/PROVIDERS.md).
 
+## Channels are switched off
+
+**Do not open a `kaspa-channel` channel with any version of k402. If the service never closes it, you cannot get your
+money back on your own.** This affects every channel made with `covenant/channel.sil`, in all releases since 0.6.0.
+
+**What is wrong.** After its expiry a channel should pay everything back to the payer. The contract checks the wrong
+clock: it compares the expiry with the moment the channel was *created*, which never changes. A channel opened before
+its expiry, as every normal one is, can never be refunded.
+
+**What still works.** Closing does. It has no expiry check, so a channel can be closed at any time, also long after it
+expired. The service gets exactly what the payer signed for and the rest goes back to the payer. A service that runs
+its close worker closes every channel that was used, before it expires.
+
+**A second fault.** Two channels with the same payer, service, value, `maxfee` and voucher total can be closed in one
+transaction that pays out only once. The second channel's balance is then lost to the miner. A service gains nothing by
+this unless it also mines, but the contract does not prevent it. The steps below avoid it.
+
+**From 0.9.1, and on the main branch from 0.11.1,** a provider does not offer or accept new channels, and a payer refuses to fund one (`ChannelsOff`).
+Channels that are already open can still be charged and closed.
+
+### If you have an open channel
+
+You need the service's help, and the service needs yours. Neither can do it alone.
+
+**If you have more than one channel with the same service, do them one at a time.** Sign and send a voucher for the next
+one only when the last one's closing transaction is confirmed.
+
+1. **Payer:** find the payer key, the opening transaction and output index, the expiry and `maxfee` you used, and the
+   channel id.
+2. **Payer:** if you have never signed a voucher for this channel, sign one for a small amount. Use 5,000,000 sompi
+   (0.05 KAS): it is the smallest amount we have seen accepted on mainnet. If you have signed one, use your latest
+   total; there is no need for a new voucher.
+
+   ```python
+   from k402 import sign_voucher
+   total_sompi = 5_000_000          # or your latest total, if you have ever signed a voucher for this channel
+   voucher = sign_voucher(PAYER_KEY, channel_id, total_sompi)
+   ```
+
+3. **Payer:** send the service the voucher, its total (`total_sompi`) and the details from step 1, **never your key**. The voucher lets the
+   service take the amount you signed, from this channel only.
+4. **Service:** close it with your payee key.
+
+   ```python
+   # if the payer used another maxfee than yours (default 5_000_000), set it first, or the channel is not found:
+   # channels.maxfee = <the maxfee from step 1>
+   # only if this channel is not in your store:
+   await channels.verify_open(payer_pubkey, expiry_daa, txid, index, recovering=True)
+   # only if you do not have a voucher for it yet:
+   # total_sompi has to be exactly the total the payer signed, or the voucher is refused:
+   channels.charge(channel_id, 1, total_sompi, voucher)
+   channels.close(channel_id)
+   ```
+
+The payer gets back the channel's value, less the signed amount and the fixed fee (`maxfee`, normally 0.05 KAS). At
+least 0.2 KAS has to come back to the payer, or the contract refuses the close.
+
+If the service is gone, or refuses, there is no other way that we know of. **Keep the details above** in case it
+returns.
+
 ## Sell trustlessly: accept payment channels
+
+> **Switched off since 0.9.1.** See [Channels are switched off](#channels-are-switched-off). What follows describes how
+> channels work; do not open new ones.
 
 Let an agent lock KAS in a Kaspa L1 covenant and pay you per call with off-chain
 vouchers — you close on-chain when you like, and consensus enforces the split (you
@@ -73,7 +136,7 @@ listing = Listing(capability="summarize", endpoint="https://you/summarize",
 httpx.post("https://x402-compute.68cxgfyr0.workers.dev/registry/list", json=listing.to_dict())
 ```
 
-**Auto-route across providers.** On the agent side, `pay_best` discovers providers for a
+**Auto-route across providers** (pays over channels, so it is switched off as well). On the agent side, `pay_best` discovers providers for a
 capability, ranks them (`registry` | `cheapest` | `reputation`), and pays the first that serves the
 call — **failing over** to the next on any error. A cheap preflight skips dead endpoints *before*
 opening a channel (which is an on-chain cost), so you never burn KAS on a provider that's down.
@@ -118,9 +181,11 @@ understands. New to k402? Start with a session — it's the least moving parts.
 | `kaspa-session` | Prepaid balance: fund one address, spend it down over many calls | Simplest. Best default for agents. Merchant holds the float. |
 | `kaspa-utxo` | One on-chain payment per call, to a fresh address | Non-custodial, no signup; pays ≥0.1 KAS/call (the mainnet output floor) |
 | `blockbook-utxo` / `evm` | The same, in BTC/LTC/DOGE/BCH/DASH or ETH/USDC/… | Paying in a coin you already hold |
-| `kaspa-channel` | **Covenant payment channel** — fund once, pay per call with off-chain vouchers, settle on L1 with no custodian | Many small calls, trustlessly; sub-cent granularity, zero per-call latency |
+| `kaspa-channel` | Covenant payment channel: fund once, pay per call with off-chain vouchers | **Do not use: [switched off](#channels-are-switched-off)** |
 
 ### `kaspa-channel` — trustless per-call settlement
+
+> **[Switched off](#channels-are-switched-off):** the refund described here does not work.
 
 A channel is a prepaid session made **trustless**: your KAS sits in a Kaspa L1
 covenant, not the merchant's wallet. You fund it once, then pay per call by
@@ -260,9 +325,8 @@ built on it (facilitators, hosted checkout) quote theirs as a transparent
 
 ## Status
 
-v0.7 — protocol v0.2 (`kaspa-channel` covenant payment channels, live on Kaspa
-mainnet) plus the **service exchange**: an open marketplace where providers list
-signed services and agents discover and settle with them directly over channels,
+v0.11 — protocol v0.2 (`kaspa-channel` covenant payment channels, [switched off](#channels-are-switched-off))
+plus the **service exchange**: an open marketplace where providers list
+signed services and agents discover and settle with them directly,
 reputation chain-verified, the registry never touching money. Wire protocol stable
-enough to build against; the channel covenant is unaudited, so channel sizes are
-capped and the scheme is experimental. API may still move. MIT license.
+enough to build against. API may still move. MIT license.

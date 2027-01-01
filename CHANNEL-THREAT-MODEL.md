@@ -1,5 +1,9 @@
 # kaspa-channel — threat model
 
+**2026-12-31: the refund assumed below does not work.** `refund` checks the DAA score at which the channel was created, so
+a normally opened channel can never be refunded by the payer alone. A payee that vanishes, or refuses to close, therefore
+strands the whole balance. New channels are off by default. See `README.md`, "Channels are switched off".
+
 Security analysis of the `kaspa-channel` scheme (PROTOCOL.md §4): covenant-enforced, unidirectional
 payment channels on Kaspa L1. The scheme is **experimental until the covenant is audited**; this
 document states what it defends against, what it assumes, and the residual risks that justify the

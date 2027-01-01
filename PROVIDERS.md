@@ -41,6 +41,8 @@ KAS/USD feed, so a volatile KAS never means volatile pricing.
 
 ## 2. Trustless provider — accept payment channels
 
+> **Switched off since 0.9.1: the refund does not work.** See [Channels are switched off](README.md#channels-are-switched-off).
+
 A channel lets an agent lock KAS in a Kaspa L1 covenant and pay you per call with
 off-chain vouchers. You close on-chain whenever you like, and consensus enforces the
 split — you can claim **at most what the agent signed**, to your own address. No
@@ -84,8 +86,8 @@ it signs, it never transmits.
 
 **Security posture:** the payee key is close-authority only — a compromise can claim
 no more than agents already signed, and only to your address. The covenant is
-unaudited, so keep `max_channel` small (a few KAS). Agents refund unilaterally after
-expiry, so you can't strand their funds.
+unaudited. **Agents cannot refund on their own, not even after expiry**, so a channel
+you never close strands their funds. Keep closing the channels you have.
 
 ---
 

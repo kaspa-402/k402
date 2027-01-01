@@ -32,7 +32,8 @@ async def main() -> None:
     args = ap.parse_args()
 
     # dry-run: a throwaway key, no opener/backend — we only discover() and preflight(), never open a channel
-    payer = ChannelPayer("11" * 32, opener=None, backend=None, registry_url=REGISTRY)
+    payer = ChannelPayer("11" * 32, opener=None, backend=None, registry_url=REGISTRY,
+                         accept_unrefundable_channels=True)   # only ranks providers here; nothing is funded
     try:
         found = await payer.discover(args.capability, max_price_usd=args.max_price, min_reputation_kas=args.min_rep)
         providers = payer.rank(found, args.policy)

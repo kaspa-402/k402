@@ -16,7 +16,7 @@ from typing import Optional
 
 from .addresses import AddressProvider
 from .backend import ChainBackend
-from .channel import SCHEME_CHANNEL, parse_channel_header
+from .channel import CHANNELS_OFF, SCHEME_CHANNEL, parse_channel_header
 from .kusd import KusdError
 from .kusd_keys import derive_payee, offer_tweak
 from .schemes import (PAYMENT_HEADER, SCHEME_BLOCKBOOK, SCHEME_EVM, SCHEME_KUSD, SCHEME_UTXO, KusdOffer,
@@ -100,7 +100,7 @@ class K402:
         # channel_manager set -> also accept kaspa-channel: a covenant payment channel the payer
         # opened directly to THIS provider's payee key. The manager holds the key and settles on
         # its own; k402 just routes the per-call voucher header to it. The channel offer is added
-        # to every 402 so payers can discover the terms.
+        # to a 402 only when the manager accepts new channels, which is off by default.
         self.channel_manager = channel_manager
         # kusd (a KusdWallet) set -> also offer and accept kusd-utxo: a kUSD holder box of exactly
         # kusd_price_cents owned by this provider's key, verified by the wallet against the node
@@ -166,7 +166,7 @@ class K402:
     async def _demand(self, sompi: int, description: str, reason: str = "", cents: Optional[int] = None,
                       reuse: Optional[KusdOffer] = None) -> PaymentRequired:
         offers = [await self.create_offer(sompi, description), *self.extra_offers]
-        if self.channel_manager is not None:
+        if self.channel_manager is not None and self.channel_manager.accepts_new:
             offers.append(self.channel_manager.offer(max(int(sompi), 1)))
         if self.kusd is not None and (cents or self.kusd_price_cents):
             try:
@@ -350,10 +350,14 @@ class K402:
 
         @app.get("/channel/config")
         def _channel_config():
+            if not mgr.accepts_new:
+                return JSONResponse({"error": CHANNELS_OFF}, status_code=503)
             return mgr.offer(0).to_dict()
 
         @app.post("/channel/open")
         async def _channel_open(req: dict):
+            if not mgr.accepts_new:
+                return JSONResponse({"error": CHANNELS_OFF}, status_code=503)
             try:
                 return await mgr.verify_open(req["payer_pubkey"], int(req["expiry_daa"]),
                                              req["txid"], int(req.get("index", 0)))

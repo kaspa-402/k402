@@ -99,7 +99,8 @@ def _prov(tag, price, rep=0.0):
 
 
 def _payer(providers, http):
-    payer = ChannelPayer(PAYER, opener=FakeOpener(), backend=FakeBackend(), registry_url="https://reg")
+    payer = ChannelPayer(PAYER, opener=FakeOpener(), backend=FakeBackend(), registry_url="https://reg",
+                         accept_unrefundable_channels=True)
     payer._registry._http = FakeRegistryHTTP(providers)
     payer.http = http
     return payer
@@ -144,3 +145,15 @@ async def test_pay_best_all_fail_raises_routeerror():
                              "https://bb": {"preflight": 402, "paid": 503}})
     with pytest.raises(RouteError, match="no provider for 'summarize'"):
         await _payer([a, b], http).pay_best("summarize")
+
+
+@pytest.mark.asyncio
+async def test_pay_best_reaches_an_open_channel_behind_providers_without_one():
+    provs = [_prov(t, 0.001) for t in ("aa", "bb", "cc", "dd", "ee")]
+    http = FakeProviderHTTP({f"https://{t}": {"preflight": 402, "paid": 200} for t in ("aa", "bb", "cc", "dd", "ee")})
+    payer = _payer(provs, http)
+    payer.accepts_new = False                                        # the default
+    payer._channels["https://ee"] = {"channel_id": "ee" * 32, "total": 0, "maxfee": 5_000_000}
+    res = await payer.pay_best("summarize")                          # max_tries is 3; the channel is at the fifth
+    assert res.provider["endpoint"] == "https://ee/summarize"
+    assert http.open_calls == [] and http.paid_calls == ["https://ee"]

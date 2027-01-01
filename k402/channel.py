@@ -17,6 +17,19 @@ import os
 
 SCHEME_CHANNEL = "kaspa-channel"
 
+# New channels are off by default (since 0.9.1). The refund in covenant/channel.sil compares `expiry` with the DAA score at
+# which the channel was CREATED, not with the time of the refund, so a channel opened before its expiry can never be
+# refunded by the payer alone. README.md, "Channels are switched off", says how to recover one.
+CHANNELS_OFF = ("new kaspa-channel channels are switched off: the payer cannot refund one alone if the service never "
+                "closes it (see 'Channels are switched off' in the k402 README)")
+
+
+class ChannelsOff(RuntimeError):
+    """Opening a channel was refused because its refund does not work. Nothing was sent or funded."""
+
+    def __init__(self):
+        super().__init__(CHANNELS_OFF)
+
 # ---------------------------------------------------------------- voucher message
 def voucher_message(channel_id_hex: str, total_sompi: int) -> bytes:
     """covenant_id(32) || total(8, LE) — the exact bytes the channel covenant checks."""
